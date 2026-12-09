@@ -1,30 +1,23 @@
-# bp-service-template
+# bp-content
 
-Starting point for every Bar Praza service. Express 5 on `@barpraza/service-kit`, MySQL 8.4, tests on real containers. Node 22, ESM, pnpm.
+Content service of Bar Praza: the agenda (events) and the public pages (Historia, aviso legal, privacidad, cookies). Express 5 on `@barpraza/service-kit`, MySQL 8.4, tests on real containers. Node 22, ESM, pnpm. Contract: `@barpraza/contracts`, `openapi/content.yaml`.
 
-## Start a new service
+## Routes
 
-1. On GitHub choose **Use this template** and create `bp-<name>`.
-2. `sh scripts/init.sh bp-<name>` renames the package to `@barpraza/bp-<name>`, sets `SERVICE_NAME`, `DB_NAME` and `DB_USER` in `.env.example`, and writes `openapi.link` with the path of the service contract in `@barpraza/contracts`.
-3. Copy `.env.example` to `.env`. The DB password is read from the Docker secret `db_password` (`make secrets` in bp-platform writes the dev ones).
+| Route                              | Access                | What it does                                                                     |
+| ---------------------------------- | --------------------- | -------------------------------------------------------------------------------- |
+| `GET /api/v1/events`               | public                | Published events that have not ended, soonest first. `?category=` filters.       |
+| `GET /api/v1/events/{id}`          | public                | One published event.                                                             |
+| `GET /api/v1/events/{id}.ics`      | public                | The calendar file of a published event.                                          |
+| `POST /api/v1/events`              | content.manage + CSRF | Creates an event as draft, scheduled (needs a future `publish_at`) or published. |
+| `PATCH /api/v1/events/{id}`        | content.manage + CSRF | Changes any field; the whole event is checked again.                             |
+| `DELETE /api/v1/events/{id}`       | content.manage + CSRF | Deletes an event.                                                                |
+| `GET /api/v1/content/events`       | content.manage        | Every event for the panel. `?category=` and `?status=` filter.                   |
+| `GET /api/v1/pages/{slug}`         | public                | The published Markdown of a page. `?locale=es` (default) or `gl`.                |
+| `PUT /api/v1/pages/{slug}`         | content.manage + CSRF | Saves the draft of one locale; `publish: true` also publishes it.                |
+| `GET /api/v1/content/pages/{slug}` | content.manage        | Draft and published text of every locale, for the editor.                        |
 
-## Layout
-
-| Folder               | Holds                                                                                                                                                          |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/domain`         | Entities and rules, no framework code.                                                                                                                         |
-| `src/application`    | Use cases.                                                                                                                                                     |
-| `src/infrastructure` | MySQL repositories and other adapters.                                                                                                                         |
-| `src/http`           | Routes. `GET /v1/ping` is the sample.                                                                                                                          |
-| `src/ports`          | Interfaces the use cases need (mailer, storage…).                                                                                                              |
-| `src/consumers`      | RabbitMQ event consumers.                                                                                                                                      |
-| `migrations`         | `NNNN_name.sql` and `down/NNNN_name.down.sql`. `0001_init.sql` has the `outbox` and `inbox` tables, `0002_idempotency_keys.sql` the table `idempotent()` uses. |
-
-`src/main.ts` loads the config, creates the pool, calls `createService()` through `buildApp()` and listens for shutdown. `/healthz`, `/api/health-check` and `/readyz` come from service-kit; `/readyz` answers 503 when MySQL or RabbitMQ does not answer. Wrap a POST route in `idempotent(pool, scope, handler)` to make it safe to retry with an `Idempotency-Key`.
-
-## Registry
-
-`@barpraza/*` packages come from Verdaccio (`.npmrc`). Start it with `docker compose up -d verdaccio` in bp-platform.
+`agenda.published` goes out through the outbox when an event becomes published. A scheduled event is published by a check every 30 seconds once its `publish_at` has come. Every change writes an `audit.entry`.
 
 ## Run the tests (Docker only)
 
@@ -37,16 +30,9 @@ The script joins the bp-platform network to reach Verdaccio, mounts the Docker s
 ## Build the image
 
 ```bash
-docker build --target runtime -t bp-<name> .
-docker build --target dev -t bp-<name>-dev .
+docker build --target runtime -t bp-content .
 ```
-
-`dev` runs `tsx watch` for hot reload with the repo bind-mounted. `runtime` runs as user `node`, has a `HEALTHCHECK` on `/readyz` and contains no `.env`. The registry defaults to `http://host.docker.internal:4873`; override with `--build-arg NPM_REGISTRY=...`.
 
 ## CI
 
-`.github/workflows/ci.yml` calls the shared `service-ci.yml` of bp-platform on every pull request and push to `dev` and `main`. It needs the repo secret `BP_READ_TOKEN` (read access to bp-platform and bp-shared). The gate runs `pnpm lint`, `pnpm typecheck`, `pnpm format:check` and `pnpm test:ci`, the contract diff and the image checks. See docs/ci.md in bp-platform. Run the same scripts in Docker with `sh scripts/docker-test.sh "pnpm test:ci"`.
-
-## Open points
-
-- `GET /v1/ping` is not in `@barpraza/contracts`, so the sample test does not call `expectMatchesOpenApi`. A real route must be in the service OpenAPI file and checked in its test.
+`.github/workflows/ci.yml` calls the shared `service-ci.yml` of bp-platform. It needs the repo secret `BP_READ_TOKEN` (read access to bp-platform and bp-shared).
