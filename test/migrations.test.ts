@@ -31,7 +31,9 @@ describe('migrations', () => {
     await runMigrations(db.pool, 'migrations');
     const [tables] = await db.pool.query<RowDataPacket[]>('SHOW TABLES');
     const names = tables.map((row) => String(Object.values(row)[0]));
-    expect(names).toEqual(expect.arrayContaining(['outbox', 'inbox', 'idempotency_keys', 'events', 'pages', 'announcements']));
+    expect(names).toEqual(
+      expect.arrayContaining(['outbox', 'inbox', 'idempotency_keys', 'events', 'pages', 'announcements']),
+    );
   });
 
   it('gives outbox and inbox the columns that service-kit reads and writes', async () => {
