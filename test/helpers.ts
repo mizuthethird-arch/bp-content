@@ -6,6 +6,7 @@ import type { Express } from 'express';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { buildApp } from '../src/app.js';
+import { createAnnouncementsService } from '../src/application/announcements.service.js';
 import { createEventsService } from '../src/application/events.service.js';
 import { createPagesService } from '../src/application/pages.service.js';
 
@@ -59,6 +60,7 @@ export function testApp(identity: Identity, pool: DbPool, now: () => Date = () =
     broker,
     events: createEventsService({ pool, now }),
     pages: createPagesService({ pool, now }),
+    announcements: createAnnouncementsService({ pool, now }),
     venueId: VENUE_ID,
     publicUrl: ORIGIN,
     auth: identity.auth,

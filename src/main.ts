@@ -9,6 +9,7 @@ import {
 } from '@barpraza/service-kit';
 import { Redis } from 'ioredis';
 import { buildApp } from './app.js';
+import { createAnnouncementsService } from './application/announcements.service.js';
 import { createEventsService } from './application/events.service.js';
 import { createPagesService } from './application/pages.service.js';
 import { loadContentConfig } from './config.js';
@@ -34,6 +35,7 @@ const app = buildApp({
   broker,
   events,
   pages: createPagesService({ pool }),
+  announcements: createAnnouncementsService({ pool }),
   venueId: config.VENUE_ID,
   publicUrl: config.PUBLIC_URL,
   auth: createAuth({
