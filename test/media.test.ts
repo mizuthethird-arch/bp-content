@@ -113,6 +113,18 @@ describe('POST /api/v1/media/uploads/{id}/confirm', () => {
     expect(JSON.stringify(audit[0]?.['payload'])).toContain(STAFF_ID);
   });
 
+  it('accepts a WebP upload', async () => {
+    const { id } = await uploaded(await picture(500, 300).webp().toBuffer(), 'image/webp');
+    const res = await confirm(id);
+    expect(res.status).toBe(200);
+    expect(await sizeOf(`content/${id}/1600.webp`)).toMatchObject({ width: 500, height: 300 });
+  });
+
+  it('refuses a WebP upload that is really a PNG', async () => {
+    const { id } = await uploaded(await picture(100, 100).png().toBuffer(), 'image/webp');
+    expect((await confirm(id)).status).toBe(422);
+  });
+
   it('does not make a small image bigger', async () => {
     const { id } = await uploaded(await picture(800, 600).png().toBuffer(), 'image/png');
     await confirm(id);
@@ -177,6 +189,15 @@ describe('POST /api/v1/media/uploads/{id}/confirm', () => {
     const res = await confirm(ticket.body.media_id);
     expect(res.status).toBe(422);
     expect(res.body.error.message).toBe('The image is bigger than 8 MB');
+  });
+});
+
+describe('the clock of the service', () => {
+  it('uses the real time when none is given', async () => {
+    const service = createMediaService({ pool: db.pool, storage, resizer: createSharpResizer() });
+    const actor = { venueId: VENUE_ID, staffId: STAFF_ID, name: 'Uxía Test', requestId: 'r1' };
+    const ticket = await service.requestUpload(actor, 'image/png', 10);
+    expect(Date.parse(ticket.expires_at)).toBeGreaterThan(Date.now());
   });
 });
 
