@@ -11,7 +11,13 @@ import {
   originalKey,
   type ImageType,
 } from '../domain/image.js';
-import { deleteMedia, insertPendingMedia, listStaleUploads, lockMedia, markMediaReady } from '../infrastructure/media.repository.js';
+import {
+  deleteMedia,
+  insertPendingMedia,
+  listStaleUploads,
+  lockMedia,
+  markMediaReady,
+} from '../infrastructure/media.repository.js';
 import type { ImageResizer, ImageStorage } from '../ports/image-storage.js';
 import { audit, type Actor } from './actor.js';
 

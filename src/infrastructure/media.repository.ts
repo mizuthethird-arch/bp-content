@@ -46,10 +46,9 @@ export async function markMediaReady(db: Db, id: string, size: { width: number; 
 
 /** The ids of the uploads that were asked for before the given time and never confirmed. */
 export async function listStaleUploads(db: Db, before: Date): Promise<string[]> {
-  const [rows] = await db.query<RowDataPacket[]>(
-    "SELECT id FROM media WHERE status = 'pending' AND created_at < ?",
-    [before],
-  );
+  const [rows] = await db.query<RowDataPacket[]>("SELECT id FROM media WHERE status = 'pending' AND created_at < ?", [
+    before,
+  ]);
   return rows.map((row) => String(row['id']));
 }
 
