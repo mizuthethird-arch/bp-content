@@ -119,6 +119,7 @@ describe('POST /api/v1/events', () => {
     ['a date without zone', { ...celta, starts_at: '2026-11-28 20:00' }],
     ['an http image', { ...celta, image_url: 'http://x.test/a.jpg' }],
     ['a script image', { ...celta, image_url: 'javascript:alert(1)' }],
+    ['a path outside the uploads', { ...celta, image_url: '/media/products/x/1200.webp' }],
     ['a capacity of zero', { ...celta, capacity: 0 }],
     ['an unknown field', { ...celta, venue_id: OTHER_VENUE }],
     ['a title too long', { ...celta, title: 'x'.repeat(121) }],
@@ -126,6 +127,12 @@ describe('POST /api/v1/events', () => {
     const res = await call('post', EVENTS).send(body);
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe('validation_error');
+  });
+
+  it('accepts the path of an uploaded image as the image of an event', async () => {
+    const image = '/media/content/11111111-2222-4333-8444-555555555555/1600.webp';
+    const event = await create({ ...celta, image_url: image });
+    expect(event['image_url']).toBe(image);
   });
 
   it('refuses an end before the start and a schedule in the past', async () => {

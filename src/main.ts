@@ -9,8 +9,11 @@ import {
 } from '@barpraza/service-kit';
 import { Redis } from 'ioredis';
 import { buildApp } from './app.js';
+import { createS3Storage } from './adapters/s3.js';
+import { createSharpResizer } from './adapters/sharp.js';
 import { createAnnouncementsService } from './application/announcements.service.js';
 import { createEventsService } from './application/events.service.js';
+import { createMediaService } from './application/media.service.js';
 import { createPagesService } from './application/pages.service.js';
 import { loadContentConfig } from './config.js';
 
@@ -24,6 +27,20 @@ const relay = createRelay({ pool, broker, onError: (error) => logger.error({ err
 relay.start();
 
 const events = createEventsService({ pool });
+const media = createMediaService({
+  pool,
+  resizer: createSharpResizer(),
+  storage: createS3Storage({
+    endpoint: config.S3_ENDPOINT,
+    publicEndpoint: config.S3_PUBLIC_ENDPOINT,
+    bucket: config.S3_BUCKET,
+    accessKeyId: config.S3_ACCESS_KEY_ID,
+    secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+  }),
+});
+const cleaner = setInterval(() => {
+  media.removeUnconfirmed().catch((error: unknown) => logger.error({ err: error }, 'removing old uploads failed'));
+}, 3_600_000);
 const publisher = setInterval(() => {
   events.publishDue().catch((error: unknown) => logger.error({ err: error }, 'publishing scheduled events failed'));
 }, 30_000);
@@ -36,6 +53,7 @@ const app = buildApp({
   events,
   pages: createPagesService({ pool }),
   announcements: createAnnouncementsService({ pool }),
+  media,
   venueId: config.VENUE_ID,
   publicUrl: config.PUBLIC_URL,
   auth: createAuth({
@@ -57,6 +75,7 @@ listenForShutdown({
   logger,
   consumers: [
     { stop: async () => clearInterval(publisher) },
+    { stop: async () => clearInterval(cleaner) },
     relay,
     { stop: () => broker.close() },
     { stop: async () => valkey.disconnect() },

@@ -19,8 +19,8 @@ const fields = {
   location: z.string().trim().min(1).max(80).nullable(),
   capacity: z.int().min(1).max(10000).nullable(),
   image_url: z
-    .url({ protocol: /^https$/ })
-    .max(500)
+    .union([z.url({ protocol: /^https$/ }), z.string().regex(/^\/media\/content\/[0-9a-f-]{36}\/1600\.webp$/)])
+    .pipe(z.string().max(500))
     .nullable(),
   featured: z.boolean(),
   rsvp_enabled: z.boolean(),
@@ -47,7 +47,7 @@ const id = z.uuid();
 const filter = z.object({ category: z.enum(CATEGORIES).optional(), status: z.enum(STATUSES).optional() });
 
 const BODY_MESSAGE =
-  'title, category, starts_at and status are required; dates are ISO 8601, image_url is https, capacity is 1 to 10000';
+  'title, category, starts_at and status are required; dates are ISO 8601, image_url is https or an uploaded image, capacity is 1 to 10000';
 
 const iso = (value: string | null) => (value === null ? null : new Date(value).toISOString());
 

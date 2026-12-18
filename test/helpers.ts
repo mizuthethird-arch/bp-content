@@ -8,6 +8,9 @@ import request from 'supertest';
 import { buildApp } from '../src/app.js';
 import { createAnnouncementsService } from '../src/application/announcements.service.js';
 import { createEventsService } from '../src/application/events.service.js';
+import { createMediaService } from '../src/application/media.service.js';
+import { createSharpResizer } from '../src/adapters/sharp.js';
+import { createMemoryStorage, type MemoryStorage } from './support/memory-storage.js';
 import { createPagesService } from '../src/application/pages.service.js';
 
 export const ORIGIN = 'https://bp.localhost';
@@ -52,7 +55,12 @@ export async function startIdentity() {
 export type Identity = Awaited<ReturnType<typeof startIdentity>>;
 
 /** The app under test, wired like main.ts, with a clock the test controls. */
-export function testApp(identity: Identity, pool: DbPool, now: () => Date = () => new Date()): Express {
+export function testApp(
+  identity: Identity,
+  pool: DbPool,
+  now: () => Date = () => new Date(),
+  storage: MemoryStorage = createMemoryStorage(),
+): Express {
   return buildApp({
     serviceName: 'bp-content',
     pool,
@@ -61,6 +69,7 @@ export function testApp(identity: Identity, pool: DbPool, now: () => Date = () =
     events: createEventsService({ pool, now }),
     pages: createPagesService({ pool, now }),
     announcements: createAnnouncementsService({ pool, now }),
+    media: createMediaService({ pool, storage, resizer: createSharpResizer(), now }),
     venueId: VENUE_ID,
     publicUrl: ORIGIN,
     auth: identity.auth,
