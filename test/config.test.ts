@@ -18,6 +18,9 @@ const base = {
   S3_PUBLIC_ENDPOINT: 'https://media.bp.localhost',
   S3_ACCESS_KEY_ID: 'bp-content',
   S3_SECRET_ACCESS_KEY: 'secret',
+  IDENTITY_URL: 'http://identity:3000',
+  OPS_URL: 'http://ops:3000',
+  SERVICE_CLIENT_SECRET: 'secret',
 };
 
 describe('loadContentConfig', () => {

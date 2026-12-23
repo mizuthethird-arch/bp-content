@@ -8,6 +8,7 @@ import request from 'supertest';
 import { buildApp } from '../src/app.js';
 import { createAnnouncementsService } from '../src/application/announcements.service.js';
 import { createEventsService } from '../src/application/events.service.js';
+import { createSocialPostsService, type SocialPostsService } from '../src/application/social-posts.service.js';
 import { createMediaService } from '../src/application/media.service.js';
 import { createSharpResizer } from '../src/adapters/sharp.js';
 import { createMemoryStorage, type MemoryStorage } from './support/memory-storage.js';
@@ -62,12 +63,22 @@ export async function startIdentity() {
 
 export type Identity = Awaited<ReturnType<typeof startIdentity>>;
 
+/** Posts with Instagram turned off. For the tests of the other features. */
+export const noSocialPosts = (pool: DbPool): SocialPostsService =>
+  createSocialPostsService({
+    pool,
+    network: { publish: () => Promise.resolve() },
+    isEnabled: () => Promise.resolve(false),
+    publicUrl: ORIGIN,
+  });
+
 /** The app under test, wired like main.ts, with a clock the test controls. */
 export function testApp(
   identity: Identity,
   pool: DbPool,
   now: () => Date = () => new Date(),
   storage: MemoryStorage = createMemoryStorage(),
+  socialPosts: SocialPostsService = noSocialPosts(pool),
 ): Express {
   return buildApp({
     serviceName: 'bp-content',
@@ -78,6 +89,7 @@ export function testApp(
     pages: createPagesService({ pool, now }),
     announcements: createAnnouncementsService({ pool, now }),
     media: createMediaService({ pool, storage, resizer: createSharpResizer(), now }),
+    socialPosts,
     venueId: VENUE_ID,
     publicUrl: ORIGIN,
     auth: identity.auth,

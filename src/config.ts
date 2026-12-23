@@ -15,6 +15,11 @@ export function loadContentConfig(source: EnvSource = process.env) {
       S3_SECRET_ACCESS_KEY: z.string().min(1),
       JWKS_URL: z.url(),
       JWT_ISSUER: z.string().min(1),
+      IDENTITY_URL: z.url(),
+      OPS_URL: z.url(),
+      SERVICE_CLIENT_SECRET: z.string().min(1),
+      INSTAGRAM_URL: z.url().default('http://wiremock:8080/instagram/v21.0/dev'),
+      INSTAGRAM_TOKEN: z.string().min(1).default('dev'),
       STAFF_COOKIE: z.string().min(1).default('__Host-bp_s_at'),
       CSRF_COOKIE: z.string().min(1).default('__Host-bp_csrf'),
       CSRF_ALLOWED_ORIGINS: z
