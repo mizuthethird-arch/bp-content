@@ -5,6 +5,7 @@ import { checkEvent, type Category } from '../domain/event.js';
 import {
   deleteEvent,
   editable,
+  insertDraftedSource,
   insertEvent,
   listEvents,
   listPublished,
@@ -26,6 +27,8 @@ export interface EventsService {
   published(venueId: string, id: string): Promise<EventRow | null>;
   all(venueId: string, filter: EventFilter): Promise<EventRow[]>;
   create(actor: Actor, data: EventData): Promise<EventRow | { invalid: string }>;
+  /** Drafts the event of a source once, also when the owner deleted that draft. True when it was drafted now. */
+  draftOnce(actor: Actor, sourceRef: string, data: EventData): Promise<boolean>;
   change(actor: Actor, id: string, patch: Partial<EventData>): Promise<EventResult>;
   remove(actor: Actor, id: string): Promise<boolean>;
   /** Publishes the scheduled events whose time has come. Returns how many. */
@@ -85,6 +88,14 @@ export function createEventsService(deps: { pool: DbPool; now?: () => Date }): E
       const invalid = checkEvent(data, now());
       if (invalid !== null) return { invalid };
       return withTransaction(pool, (tx) => save(tx, actor, randomUUID(), null, data));
+    },
+
+    draftOnce(actor, sourceRef, data) {
+      return withTransaction(pool, async (tx) => {
+        if (!(await insertDraftedSource(tx, actor.venueId, sourceRef))) return false;
+        await save(tx, actor, randomUUID(), null, data);
+        return true;
+      });
     },
 
     change(actor, id, patch) {

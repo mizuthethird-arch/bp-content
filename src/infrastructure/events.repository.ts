@@ -98,6 +98,15 @@ export async function insertEvent(db: Db, venueId: string, id: string, data: Eve
   );
 }
 
+/** Remembers that a source was drafted. False when it already was. */
+export async function insertDraftedSource(db: Db, venueId: string, sourceRef: string): Promise<boolean> {
+  const [result] = await db.query<ResultSetHeader>(
+    'INSERT IGNORE INTO drafted_sources (venue_id, source_ref) VALUES (?, ?)',
+    [venueId, sourceRef],
+  );
+  return result.affectedRows > 0;
+}
+
 export async function updateEvent(db: Db, venueId: string, id: string, data: EventData, publishedAt: Date | null) {
   const sets = COLUMNS.split(', ')
     .map((column) => `${column} = ?`)

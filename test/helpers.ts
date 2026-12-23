@@ -48,6 +48,14 @@ export async function startIdentity() {
         .setSubject('user-1')
         .setExpirationTime('10m')
         .sign(privateKey),
+    signService: (scope: string) =>
+      new SignJWT({ scope })
+        .setProtectedHeader({ alg: 'ES256', kid: 'k1' })
+        .setIssuer(ISSUER)
+        .setAudience('service')
+        .setSubject('intel')
+        .setExpirationTime('5m')
+        .sign(privateKey),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
