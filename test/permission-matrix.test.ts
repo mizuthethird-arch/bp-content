@@ -11,7 +11,7 @@ import { buildApp } from '../src/app.js';
 import { createAnnouncementsService } from '../src/application/announcements.service.js';
 import { createEventsService } from '../src/application/events.service.js';
 import { createPagesService } from '../src/application/pages.service.js';
-import { broker, ORIGIN, VENUE_ID } from './helpers.js';
+import { broker, noSocialPosts, ORIGIN, VENUE_ID } from './helpers.js';
 
 const pool = { query: () => Promise.resolve([[{ ok: 1 }], []]) } as unknown as DbPool;
 
@@ -29,6 +29,7 @@ beforeAll(async () => {
     events: createEventsService({ pool, now: () => new Date() }),
     pages: createPagesService({ pool, now: () => new Date() }),
     announcements: createAnnouncementsService({ pool, now: () => new Date() }),
+    socialPosts: noSocialPosts(pool),
     venueId: VENUE_ID,
     publicUrl: ORIGIN,
     auth,
