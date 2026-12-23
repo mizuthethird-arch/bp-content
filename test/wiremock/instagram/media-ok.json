@@ -1,0 +1,17 @@
+{
+  "name": "Instagram create media container",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/instagram/v21.0/dev/media"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": "17900000000000001"
+    }
+  }
+}

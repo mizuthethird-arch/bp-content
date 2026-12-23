@@ -1,0 +1,17 @@
+{
+  "name": "Instagram publish media",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/instagram/v21.0/dev/media_publish"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": "17900000000000002"
+    }
+  }
+}

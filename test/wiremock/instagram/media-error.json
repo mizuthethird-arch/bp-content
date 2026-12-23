@@ -1,0 +1,27 @@
+{
+  "name": "Instagram invalid parameter",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/instagram/v21.0/dev/media",
+    "bodyPatterns": [
+      {
+        "contains": "error-case"
+      }
+    ]
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": {
+        "message": "Invalid parameter",
+        "type": "OAuthException",
+        "code": 100,
+        "fbtrace_id": "DEVTRACE"
+      }
+    }
+  }
+}
