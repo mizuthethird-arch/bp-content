@@ -32,7 +32,15 @@ describe('migrations', () => {
     const [tables] = await db.pool.query<RowDataPacket[]>('SHOW TABLES');
     const names = tables.map((row) => String(Object.values(row)[0]));
     expect(names).toEqual(
-      expect.arrayContaining(['outbox', 'inbox', 'idempotency_keys', 'events', 'pages', 'announcements']),
+      expect.arrayContaining([
+        'outbox',
+        'inbox',
+        'idempotency_keys',
+        'events',
+        'pages',
+        'announcements',
+        'drafted_sources',
+      ]),
     );
   });
 
@@ -52,7 +60,7 @@ describe('migrations', () => {
 
   it('gives the same schema after up, down and up', async () => {
     const first = await schema();
-    await migrateDown(db.pool, 5, 'migrations');
+    await migrateDown(db.pool, 6, 'migrations');
     expect(await schema()).toEqual([]);
     await runMigrations(db.pool, 'migrations');
     expect(await schema()).toEqual(first);

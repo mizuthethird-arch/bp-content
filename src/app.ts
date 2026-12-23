@@ -6,6 +6,7 @@ import type { EventsService } from './application/events.service.js';
 import type { MediaService } from './application/media.service.js';
 import type { PagesService } from './application/pages.service.js';
 import { registerAnnouncementRoutes } from './http/announcements.js';
+import { registerEventDraftRoutes } from './http/event-drafts.js';
 import { registerEventRoutes } from './http/events.js';
 import { createGuards, type GuardDeps } from './http/guards.js';
 import { registerMediaRoutes } from './http/media.js';
@@ -36,6 +37,7 @@ export function buildApp(deps: AppDeps): Express {
     routes: (app) => {
       const guards = createGuards(deps);
       registerEventRoutes(app, { service: deps.events, guards, venueId: deps.venueId, publicUrl: deps.publicUrl });
+      registerEventDraftRoutes(app, { service: deps.events, auth: deps.auth, venueId: deps.venueId });
       registerPageRoutes(app, { service: deps.pages, guards, venueId: deps.venueId });
       registerMediaRoutes(app, { service: deps.media, guards });
       registerAnnouncementRoutes(app, { service: deps.announcements, guards, venueId: deps.venueId });
