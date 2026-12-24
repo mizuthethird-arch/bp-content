@@ -35,12 +35,16 @@ describe('S3 storage on a fake S3 server', () => {
     secretAccessKey: 'secret',
   });
 
-  storageContract('S3 adapter on a fake server', () => ({ storage: createS3Storage(settings()), upload: putTo }));
+  storageContract('S3 adapter on a fake server', () => ({
+    storage: createS3Storage(settings()),
+    upload: (url, bytes, type) => putTo(fake.url + url, bytes, type),
+  }));
 
-  it('signs the upload for the public address, for 10 minutes, with the content type', async () => {
+  it('signs the upload as a path of the host the panel is on, for 10 minutes, with the content type', async () => {
     const storage = createS3Storage({ ...settings(), publicEndpoint: 'https://media.bp.localhost' });
-    const url = new URL(await storage.signUpload('content/m/original', 'image/jpeg', 1234, 600));
-    expect(url.origin).toBe('https://media.bp.localhost');
+    const signed = await storage.signUpload('content/m/original', 'image/jpeg', 1234, 600);
+    expect(signed.startsWith('/bp-media/')).toBe(true);
+    const url = new URL(signed, 'https://any.test');
     expect(url.pathname).toBe('/bp-media/content/m/original');
     expect(url.searchParams.get('X-Amz-Expires')).toBe('600');
     expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
