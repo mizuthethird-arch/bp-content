@@ -24,6 +24,12 @@ const clientFor = (settings: S3Settings, endpoint: string): S3Client =>
     credentials: { accessKeyId: settings.accessKeyId, secretAccessKey: settings.secretAccessKey },
   });
 
+/** The signed URL without its host, so it works on whatever address the panel was opened. */
+const onTheSameHost = (signed: string): string => {
+  const { pathname, search } = new URL(signed);
+  return pathname + search;
+};
+
 const isMissing = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && 'name' in error && error.name === 'NoSuchKey';
 
@@ -34,9 +40,11 @@ export function createS3Storage(settings: S3Settings): ImageStorage {
   const { bucket } = settings;
 
   return {
-    signUpload(key, type, bytes, seconds) {
+    async signUpload(key, type, bytes, seconds) {
       const put = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: type, ContentLength: bytes });
-      return getSignedUrl(outside, put, { expiresIn: seconds, signableHeaders: new Set(['content-type']) });
+      return onTheSameHost(
+        await getSignedUrl(outside, put, { expiresIn: seconds, signableHeaders: new Set(['content-type']) }),
+      );
     },
 
     async read(key) {
