@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AnnouncementsService } from '../application/announcements.service.js';
 import type { AnnouncementData } from '../infrastructure/announcements.repository.js';
 import { actorOf } from './actor.js';
+import { readArchived } from './archived.js';
 import { readBody, refuse } from './body.js';
 import type { Guards } from './guards.js';
 
@@ -50,7 +51,10 @@ export function registerAnnouncementRoutes(app: Express, { service, guards, venu
   });
 
   app.get('/api/v1/content/announcements', guards.manager, async (req, res) => {
-    res.json({ items: await service.all(actorOf(req, res, guards.staffCookie).venueId) });
+    const isArchived = readArchived(req, res);
+    if (isArchived === null) return;
+    const { venueId: staffVenue } = actorOf(req, res, guards.staffCookie);
+    res.json({ items: await (isArchived ? service.archived(staffVenue) : service.all(staffVenue)) });
   });
 
   app.post('/api/v1/announcements', guards.manager, guards.csrf, async (req, res) => {
@@ -79,7 +83,7 @@ export function registerAnnouncementRoutes(app: Express, { service, guards, venu
   app.delete('/api/v1/announcements/:id', guards.manager, guards.csrf, async (req, res) => {
     const announcementId = idOf(req, res);
     if (announcementId === null) return;
-    if (!(await service.remove(actorOf(req, res, guards.staffCookie), announcementId))) throw missing();
+    if (!(await service.archive(actorOf(req, res, guards.staffCookie), announcementId))) throw missing();
     res.status(204).end();
   });
 }

@@ -5,9 +5,11 @@ import type { IsEnabled } from '../infrastructure/flags.js';
 import { lockMedia } from '../infrastructure/media.repository.js';
 import {
   claimDuePosts,
+  archivePost,
   deletePost,
   failInterrupted,
   insertPost,
+  listArchivedPosts,
   listPosts,
   markFailed,
   markPublished,
@@ -52,6 +54,8 @@ export function createSocialPostsService({ pool, network, isEnabled, publicUrl, 
   return {
     list: (venueId: string): Promise<SocialPost[]> => listPosts(pool, venueId),
 
+    archived: (venueId: string): Promise<SocialPost[]> => listArchivedPosts(pool, venueId),
+
     async schedule(
       actor: Actor,
       input: SocialPostInput,
@@ -75,11 +79,13 @@ export function createSocialPostsService({ pool, network, isEnabled, publicUrl, 
       });
     },
 
-    cancel: (actor: Actor, id: string): Promise<boolean> =>
+    /** Cancels a post that is not on Instagram yet and archives a published one, which stays on Instagram. */
+    remove: (actor: Actor, id: string): Promise<boolean> =>
       withTransaction(pool, async (tx) => {
-        if (!(await deletePost(tx, actor.venueId, id))) return false;
+        const isCancelled = await deletePost(tx, actor.venueId, id);
+        if (!isCancelled && !(await archivePost(tx, actor.venueId, id, now()))) return false;
         await audit(tx, actor, {
-          action: 'content.social_post_cancelled',
+          action: isCancelled ? 'content.social_post_cancelled' : 'content.social_post_archived',
           entity: 'social_post',
           entityId: id,
           data: {},

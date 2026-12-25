@@ -58,9 +58,14 @@ describe('migrations', () => {
     expect(rows.map((row) => String(row['Field']))).toEqual(['key', 'scope', 'request_hash', 'response', 'expires_at']);
   });
 
+  it.each(['announcements', 'social_posts'])('gives %s an archived_at that is empty by default', async (table) => {
+    const [rows] = await db.pool.query<RowDataPacket[]>(`SHOW COLUMNS FROM \`${table}\` LIKE 'archived_at'`);
+    expect(rows).toMatchObject([{ Type: 'datetime(3)', Null: 'YES', Default: null }]);
+  });
+
   it('gives the same schema after up, down and up', async () => {
     const first = await schema();
-    await migrateDown(db.pool, 7, 'migrations');
+    await migrateDown(db.pool, 8, 'migrations');
     expect(await schema()).toEqual([]);
     await runMigrations(db.pool, 'migrations');
     expect(await schema()).toEqual(first);
