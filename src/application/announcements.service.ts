@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { withTransaction, type DbPool } from '@barpraza/service-kit';
 import {
-  deleteAnnouncement,
+  archiveAnnouncement,
   insertAnnouncement,
   listAnnouncements,
+  listArchivedAnnouncements,
   readAnnouncement,
   updateAnnouncement,
   type Announcement,
@@ -16,9 +17,10 @@ export type AnnouncementResult = Announcement | { invalid: string } | null;
 export interface AnnouncementsService {
   live(venueId: string): Promise<Announcement[]>;
   all(venueId: string): Promise<Announcement[]>;
+  archived(venueId: string): Promise<Announcement[]>;
   create(actor: Actor, data: AnnouncementData): Promise<Announcement | { invalid: string }>;
   change(actor: Actor, id: string, patch: Partial<AnnouncementData>): Promise<AnnouncementResult>;
-  remove(actor: Actor, id: string): Promise<boolean>;
+  archive(actor: Actor, id: string): Promise<boolean>;
 }
 
 /** Short notices for the public site, switched on and off from the panel. Every change is audited. */
@@ -36,6 +38,10 @@ export function createAnnouncementsService(deps: { pool: DbPool; now?: () => Dat
 
     all(venueId) {
       return listAnnouncements(pool, venueId);
+    },
+
+    archived(venueId) {
+      return listArchivedAnnouncements(pool, venueId);
     },
 
     async create(actor, data) {
@@ -71,11 +77,11 @@ export function createAnnouncementsService(deps: { pool: DbPool; now?: () => Dat
       });
     },
 
-    remove(actor, id) {
+    archive(actor, id) {
       return withTransaction(pool, async (tx) => {
-        if (!(await deleteAnnouncement(tx, actor.venueId, id))) return false;
+        if (!(await archiveAnnouncement(tx, actor.venueId, id, now()))) return false;
         await audit(tx, actor, {
-          action: 'content.announcement_deleted',
+          action: 'content.announcement_archived',
           entity: 'announcement',
           entityId: id,
           data: {},

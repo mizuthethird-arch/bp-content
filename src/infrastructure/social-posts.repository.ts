@@ -11,6 +11,7 @@ export interface SocialPost {
   published_at: string | null;
   status: 'scheduled' | 'published' | 'failed';
   last_error: string | null;
+  archived_at: string | null;
 }
 
 function toPost(row: RowDataPacket): SocialPost {
@@ -24,12 +25,24 @@ function toPost(row: RowDataPacket): SocialPost {
     published_at: (row['published_at'] as Date | null)?.toISOString() ?? null,
     status: row['status'] === 'publishing' ? 'scheduled' : (row['status'] as SocialPost['status']),
     last_error: row['last_error'] as string | null,
+    archived_at: (row['archived_at'] as Date | null)?.toISOString() ?? null,
   };
 }
 
 export async function listPosts(db: Db, venueId: string): Promise<SocialPost[]> {
   const [rows] = await db.query<RowDataPacket[]>(
-    'SELECT * FROM social_posts WHERE venue_id = ? ORDER BY scheduled_at DESC, id LIMIT 100',
+    `SELECT * FROM social_posts WHERE venue_id = ? AND archived_at IS NULL
+      ORDER BY scheduled_at DESC, id LIMIT 100`,
+    [venueId],
+  );
+  return rows.map(toPost);
+}
+
+/** The archived posts of the venue, the last archived first. */
+export async function listArchivedPosts(db: Db, venueId: string): Promise<SocialPost[]> {
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT * FROM social_posts WHERE venue_id = ? AND archived_at IS NOT NULL
+      ORDER BY archived_at DESC, id LIMIT 100`,
     [venueId],
   );
   return rows.map(toPost);
@@ -55,6 +68,16 @@ export async function deletePost(db: Db, venueId: string, id: string): Promise<b
   const [result] = await db.query<ResultSetHeader>(
     "DELETE FROM social_posts WHERE venue_id = ? AND id = ? AND status IN ('scheduled', 'failed')",
     [venueId, id],
+  );
+  return result.affectedRows > 0;
+}
+
+/** Archives a published post. False when there is no such post or it is archived already. */
+export async function archivePost(db: Db, venueId: string, id: string, at: Date): Promise<boolean> {
+  const [result] = await db.query<ResultSetHeader>(
+    `UPDATE social_posts SET archived_at = ?
+      WHERE venue_id = ? AND id = ? AND status = 'published' AND archived_at IS NULL`,
+    [at, venueId, id],
   );
   return result.affectedRows > 0;
 }

@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expectMatchesOpenApi, startMysql, type MysqlHandle, type TestDatabase } from '@barpraza/testing';
+import type { RowDataPacket } from 'mysql2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSocialPostsService } from '../src/application/social-posts.service.js';
 import type { SocialNetwork } from '../src/ports/social-network.js';
 import { asStaff, ORIGIN, startIdentity, testApp, VENUE_ID, type Identity } from './helpers.js';
 
 const POSTS = '/api/v1/social/posts';
+const ARCHIVED = `${POSTS}?archived=true`;
+const OTHER_VENUE = '33333333-3333-4333-8333-333333333333';
 const START = new Date('2026-12-23T09:00:00.000Z');
 const AT = '2026-12-23T12:00:00.000Z';
 const IMAGE = '55555555-5555-4555-8555-555555555555';
@@ -55,6 +58,11 @@ const call = (method: 'get' | 'post' | 'delete', path = POSTS, token = manager) 
 const input = { caption: 'Hoy: pulpo á feira', image_id: IMAGE, scheduled_at: AT };
 const schedule = (change: object = {}) => call('post').send({ ...input, ...change });
 const list = async () => (await call('get')).body.items;
+const stored = async () => (await db.pool.query<RowDataPacket[]>('SELECT * FROM social_posts'))[0];
+const audited = async () => {
+  const [rows] = await db.pool.query<RowDataPacket[]>("SELECT payload FROM outbox WHERE type = 'audit.entry'");
+  return rows.map(({ payload }) => [payload.data.action, payload.data.entity_id]);
+};
 
 describe('scheduling', () => {
   it('stores the post, audits it and matches the contract', async () => {
@@ -69,6 +77,7 @@ describe('scheduling', () => {
       published_at: null,
       status: 'scheduled',
       last_error: null,
+      archived_at: null,
     });
     expectMatchesOpenApi(await call('get'), 'content', 'getSocialPosts');
     expect((await db.pool.query("SELECT 1 FROM outbox WHERE type = 'audit.entry'"))[0]).toHaveLength(1);
@@ -152,12 +161,103 @@ describe('cancelling', () => {
     expect((await call('delete', `${POSTS}/${id}`)).status).toBe(404);
   });
 
-  it('keeps a published post, and answers 404 for an id that is not one', async () => {
+  it('answers 404 for an id that is not one', async () => {
+    expect((await call('delete', `${POSTS}/nope`)).status).toBe(404);
+    expect((await call('delete', `${POSTS}/${randomUUID()}`)).status).toBe(404);
+    expect((await call('post', `${POSTS}/nope/retry`)).status).toBe(404);
+  });
+
+  it.each(['scheduled', 'failed'])('leaves no record of a %s post, only its audit entry', async (status) => {
     const { id } = (await schedule()).body;
+    await db.pool.query('UPDATE social_posts SET status = ?', [status]);
+    expect((await call('delete', `${POSTS}/${id}`)).status).toBe(204);
+    expect(await stored()).toEqual([]);
+    expect((await call('get', ARCHIVED)).body.items).toEqual([]);
+    expect(await audited()).toContainEqual(['content.social_post_cancelled', id]);
+  });
+});
+
+describe('archiving', () => {
+  const publishOne = async (caption = input.caption): Promise<string> => {
+    now = START;
+    const { id } = (await schedule({ caption })).body;
     now = new Date(AT);
     await service().publishDue();
+    return id;
+  };
+
+  it('archives a published post once, keeps its record and audits it', async () => {
+    const id = await publishOne();
+    publish.mockClear();
+    now = new Date('2026-12-24T10:00:00.000Z');
+    expect((await call('delete', `${POSTS}/${id}`)).status).toBe(204);
     expect((await call('delete', `${POSTS}/${id}`)).status).toBe(404);
-    expect((await call('delete', `${POSTS}/nope`)).status).toBe(404);
-    expect((await call('post', `${POSTS}/nope/retry`)).status).toBe(404);
+    expect(await stored()).toMatchObject([
+      { id, caption: input.caption, status: 'published', published_at: new Date(AT), archived_at: now },
+    ]);
+    const entries = await audited();
+    expect(entries).toHaveLength(2);
+    expect(entries).toContainEqual(['content.social_post_archived', id]);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('leaves the archived out of the list, and lists only them with archived=true', async () => {
+    const id = await publishOne();
+    await publishOne('Sigue');
+    await call('delete', `${POSTS}/${id}`);
+    for (const path of [POSTS, `${POSTS}?archived=false`]) {
+      const res = await call('get', path);
+      expectMatchesOpenApi(res, 'content', 'getSocialPosts');
+      expect(res.body.items).toMatchObject([{ caption: 'Sigue', archived_at: null }]);
+      expect(res.body.items).toHaveLength(1);
+    }
+    const res = await call('get', ARCHIVED);
+    expect(res.status).toBe(200);
+    expectMatchesOpenApi(res, 'content', 'getSocialPosts');
+    expect(res.body.items).toMatchObject([{ id, status: 'published', archived_at: AT }]);
+    expect(res.body.items).toHaveLength(1);
+  });
+
+  it('lists the last archived first', async () => {
+    for (const [caption, at] of [
+      ['Segundo', '2026-12-24T10:00:00.000Z'],
+      ['Primero', '2026-12-25T10:00:00.000Z'],
+      ['Tercero', '2026-12-23T13:00:00.000Z'],
+    ] as const) {
+      const id = await publishOne(caption);
+      await call('delete', `${POSTS}/${id}`);
+      await db.pool.query('UPDATE social_posts SET archived_at = ? WHERE id = ?', [new Date(at), id]);
+    }
+    const { items } = (await call('get', ARCHIVED)).body;
+    expect(items.map((item: { caption: string }) => item.caption)).toEqual(['Primero', 'Segundo', 'Tercero']);
+  });
+
+  it.each(['1', '', 'yes', 'TRUE', 'true&archived=false'])('refuses archived=%s', async (value) => {
+    const res = await call('get', `${POSTS}?archived=${value}`);
+    expect([res.status, res.body.error?.code]).toEqual([422, 'validation_error']);
+  });
+
+  it('keeps a post that is being published', async () => {
+    const { id } = (await schedule()).body;
+    await db.pool.query("UPDATE social_posts SET status = 'publishing', started_at = ?", [now]);
+    expect((await call('delete', `${POSTS}/${id}`)).status).toBe(404);
+    expect(await stored()).toMatchObject([{ status: 'publishing', archived_at: null }]);
+  });
+
+  it('never archives nor lists a post of another venue', async () => {
+    const id = await publishOne();
+    await db.pool.query('UPDATE social_posts SET venue_id = ?', [OTHER_VENUE]);
+    expect((await call('delete', `${POSTS}/${id}`)).status).toBe(404);
+    expect(await stored()).toMatchObject([{ archived_at: null }]);
+    await db.pool.query('UPDATE social_posts SET archived_at = ?', [now]);
+    expect((await call('get', ARCHIVED)).body.items).toEqual([]);
+  });
+
+  it('needs content.manage', async () => {
+    const id = await publishOne();
+    const floor = await identity.sign([]);
+    expect((await call('delete', `${POSTS}/${id}`, floor)).status).toBe(403);
+    expect((await call('get', ARCHIVED, floor)).status).toBe(403);
+    expect(await list()).toHaveLength(1);
   });
 });

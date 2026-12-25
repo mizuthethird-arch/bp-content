@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { z } from 'zod';
 import type { SocialPostsService } from '../application/social-posts.service.js';
 import { actorOf } from './actor.js';
+import { readArchived } from './archived.js';
 import { readBody, refuse } from './body.js';
 import type { Guards } from './guards.js';
 
@@ -24,7 +25,10 @@ export function registerSocialPostRoutes(app: Express, deps: { service: SocialPo
   const isId = (value: unknown): value is string => z.uuid().safeParse(value).success;
 
   app.get('/api/v1/social/posts', guards.manager, async (req, res) => {
-    res.json({ items: await service.list(actorOf(req, res, guards.staffCookie).venueId) });
+    const isArchived = readArchived(req, res);
+    if (isArchived === null) return;
+    const { venueId } = actorOf(req, res, guards.staffCookie);
+    res.json({ items: await (isArchived ? service.archived(venueId) : service.list(venueId)) });
   });
 
   app.post('/api/v1/social/posts', guards.manager, guards.csrf, async (req, res) => {
@@ -38,9 +42,9 @@ export function registerSocialPostRoutes(app: Express, deps: { service: SocialPo
 
   app.delete('/api/v1/social/posts/:id', guards.manager, guards.csrf, async (req, res) => {
     const id = req.params['id'];
-    if (isId(id) && (await service.cancel(actorOf(req, res, guards.staffCookie), id)))
+    if (isId(id) && (await service.remove(actorOf(req, res, guards.staffCookie), id)))
       return void res.status(204).end();
-    refuse(res, 404, 'not_found', 'No such post, or it is already published');
+    refuse(res, 404, 'not_found', 'No such post, or it is being published');
   });
 
   app.post('/api/v1/social/posts/:id/retry', guards.manager, guards.csrf, async (req, res) => {

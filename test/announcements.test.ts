@@ -52,6 +52,7 @@ describe('POST /api/v1/announcements', () => {
       ends_at: null,
       updated_by: 'Uxía Test',
       updated_at: expect.any(String),
+      archived_at: null,
     });
     const [rows] = await db.pool.query<RowDataPacket[]>("SELECT payload FROM outbox WHERE type = 'audit.entry'");
     expect((rows[0]?.['payload'] as { data: { action: string } }).data.action).toBe('content.announcement_created');
@@ -124,7 +125,7 @@ describe('GET /api/v1/announcements (public)', () => {
 describe('GET /api/v1/content/announcements (panel)', () => {
   it('lists every announcement, newest first, never cached', async () => {
     await create({ ...texts, text_es: 'Viejo' });
-    await db.pool.query("UPDATE announcements SET updated_at = '2026-12-01 09:00:00'");
+    await db.pool.query('UPDATE announcements SET updated_at = ?', [new Date('2026-12-01T09:00:00.000Z')]);
     await create({ ...texts, text_es: 'Nuevo', active: true });
     const res = await call('get', PANEL);
     expect(res.status).toBe(200);
@@ -188,21 +189,134 @@ describe('PATCH /api/v1/announcements/{id}', () => {
 });
 
 describe('DELETE /api/v1/announcements/{id}', () => {
-  it('deletes and audits, then answers 404', async () => {
-    const { body } = await create(texts);
+  it('archives and audits, then answers 404', async () => {
+    const { body } = await create({ ...texts, active: true });
     const path = `${PUBLIC}/${String(body.id)}`;
     expect((await call('delete', path)).status).toBe(204);
     expect((await call('delete', path)).status).toBe(404);
+    expect((await call('delete', `${PUBLIC}/${UNKNOWN}`)).status).toBe(404);
     expect((await call('delete', `${PUBLIC}/nope`)).status).toBe(404);
-    const [rows] = await db.pool.query<RowDataPacket[]>(
-      "SELECT payload FROM outbox WHERE type = 'audit.entry' ORDER BY occurred_at",
+    const [rows] = await db.pool.query<RowDataPacket[]>("SELECT payload FROM outbox WHERE type = 'audit.entry'");
+    const entries = rows.map((row) => (row['payload'] as { data: { action: string; entity_id: string } }).data);
+    expect(entries).toHaveLength(2);
+    expect(entries).toContainEqual(
+      expect.objectContaining({ action: 'content.announcement_archived', entity_id: body.id }),
     );
-    const last = rows.at(-1)?.['payload'] as { data: { action: string } };
-    expect(last.data.action).toBe('content.announcement_deleted');
   });
 
-  it('needs content.manage', async () => {
-    expect((await request(app()).delete(`${PUBLIC}/${UNKNOWN}`)).status).toBe(401);
-    expect((await call('delete', `${PUBLIC}/${UNKNOWN}`, floor)).status).toBe(403);
+  it('keeps the record, switched off, with its texts and its last change', async () => {
+    const { body } = await create({ ...texts, active: true, ends_at: '2026-12-20T10:00:00.000Z' });
+    await db.pool.query('UPDATE announcements SET updated_at = ?', [new Date('2026-12-01T09:00:00.000Z')]);
+    await call('delete', `${PUBLIC}/${String(body.id)}`);
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT * FROM announcements');
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: body.id,
+        ...texts,
+        active: 0,
+        ends_at: new Date('2026-12-20T10:00:00.000Z'),
+        updated_by: 'Uxía Test',
+        updated_at: new Date('2026-12-01T09:00:00.000Z'),
+        archived_at: NOW,
+      }),
+    ]);
+  });
+
+  it('takes it off the public site and the panel list, and leaves the others', async () => {
+    const { body } = await create({ ...texts, active: true });
+    await create({ ...texts, text_es: 'Sigue', active: true });
+    await call('delete', `${PUBLIC}/${String(body.id)}`);
+    for (const res of [await request(app()).get(PUBLIC), await call('get', PANEL)])
+      expect(res.body.items.map((item: { text_es: string }) => item.text_es)).toEqual(['Sigue']);
+  });
+
+  it('never shows an archived announcement on the public site, even when it is active', async () => {
+    const { body } = await create({ ...texts, active: true });
+    await call('delete', `${PUBLIC}/${String(body.id)}`);
+    await db.pool.query('UPDATE announcements SET active = TRUE');
+    expect((await request(app()).get(PUBLIC)).body.items).toEqual([]);
+  });
+
+  it('refuses to change an archived announcement', async () => {
+    const { body } = await create(texts);
+    const path = `${PUBLIC}/${String(body.id)}`;
+    await call('delete', path);
+    expect((await call('patch', path).send({ active: true })).status).toBe(404);
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT active FROM announcements');
+    expect(rows).toEqual([{ active: 0 }]);
+  });
+
+  it('never archives an announcement of another venue', async () => {
+    await db.pool.query(
+      `INSERT INTO announcements (id, venue_id, text_es, text_gl, active, updated_by)
+       VALUES (?, ?, 'Otro bar', 'Outro bar', TRUE, 'x')`,
+      [UNKNOWN, OTHER_VENUE],
+    );
+    expect((await call('delete', `${PUBLIC}/${UNKNOWN}`)).status).toBe(404);
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT active, archived_at FROM announcements');
+    expect(rows).toEqual([{ active: 1, archived_at: null }]);
+  });
+
+  it('needs content.manage and CSRF', async () => {
+    const { body } = await create(texts);
+    const path = `${PUBLIC}/${String(body.id)}`;
+    expect((await request(app()).delete(path)).status).toBe(401);
+    expect((await call('delete', path, floor)).status).toBe(403);
+    const noCsrf = await request(app()).delete(path).set('Origin', ORIGIN).set('Cookie', `__Host-bp_s_at=${manager}`);
+    expect(noCsrf.status).toBe(403);
+    expect((await call('get', PANEL)).body.items).toHaveLength(1);
+  });
+});
+
+describe('GET /api/v1/content/announcements?archived', () => {
+  const ARCHIVED = `${PANEL}?archived=true`;
+  const archive = async (text: string, at: string) => {
+    const { body } = await create({ ...texts, text_es: text });
+    await call('delete', `${PUBLIC}/${String(body.id)}`);
+    await db.pool.query('UPDATE announcements SET archived_at = ? WHERE id = ?', [new Date(at), body.id]);
+  };
+
+  it('lists only the archived ones, last archived first, never cached', async () => {
+    await archive('Segundo', '2026-12-10T09:00:00.000Z');
+    await archive('Primero', '2026-12-11T09:00:00.000Z');
+    await archive('Tercero', '2026-12-09T09:00:00.000Z');
+    await create({ ...texts, text_es: 'Sigue' });
+    const res = await call('get', ARCHIVED);
+    expect(res.status).toBe(200);
+    expectMatchesOpenApi(res, 'content', 'getContentAnnouncements');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body.items).toMatchObject([
+      { text_es: 'Primero', active: false, archived_at: '2026-12-11T09:00:00.000Z' },
+      { text_es: 'Segundo', active: false, archived_at: '2026-12-10T09:00:00.000Z' },
+      { text_es: 'Tercero', active: false, archived_at: '2026-12-09T09:00:00.000Z' },
+    ]);
+  });
+
+  it('lists the ones that are not archived with false', async () => {
+    await archive('Archivado', '2026-12-10T09:00:00.000Z');
+    await create({ ...texts, text_es: 'Sigue' });
+    const res = await call('get', `${PANEL}?archived=false`);
+    expect(res.status).toBe(200);
+    expectMatchesOpenApi(res, 'content', 'getContentAnnouncements');
+    expect(res.body.items).toMatchObject([{ text_es: 'Sigue', archived_at: null }]);
+  });
+
+  it.each(['1', '', 'yes', 'TRUE', 'true&archived=false'])('refuses archived=%s', async (value) => {
+    const res = await call('get', `${PANEL}?archived=${value}`);
+    expect([res.status, res.body.error?.code]).toEqual([422, 'validation_error']);
+  });
+
+  it('never shows the archived announcements of another venue', async () => {
+    await db.pool.query(
+      `INSERT INTO announcements (id, venue_id, text_es, text_gl, active, updated_by, archived_at)
+       VALUES (UUID(), ?, 'Otro bar', 'Outro bar', FALSE, 'x', ?)`,
+      [OTHER_VENUE, NOW],
+    );
+    expect((await call('get', ARCHIVED)).body.items).toEqual([]);
+  });
+
+  it('is for content.manage only', async () => {
+    expect((await request(app()).get(ARCHIVED)).status).toBe(401);
+    expect((await call('get', ARCHIVED, floor)).status).toBe(403);
   });
 });
